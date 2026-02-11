@@ -1,0 +1,130 @@
+---
+description: Exodus desktop app technology stack and dependency guidelines
+globs:
+alwaysApply: true
+---
+# Exodus Tech Stack & Dependencies
+
+## Core Framework
+
+### Electron
+- **Role**: Desktop application shell (main process + Chromium renderer)
+- **Best Practice**: Keep Electron updated for security patches
+- **Window Management**: Use `BrowserWindow` with secure defaults
+- **Updates**: Use `electron-updater` for auto-updates
+
+### React 18+
+- **Role**: UI framework for the renderer process
+- **Features**: Functional components, hooks, concurrent features
+- **Best Practice**: No class components, use React 18 patterns
+
+### TypeScript (Strict Mode)
+- **Role**: Type safety across all processes
+- **Config**: `strict: true` in tsconfig
+- **Best Practice**: No `any` unless absolutely unavoidable
+
+## Build Tooling
+
+### electron-vite
+- **Role**: Unified build tool for Electron + Vite
+- **Config**: `electron.vite.config.ts` at project root
+- **Features**: HMR for renderer, fast rebuilds for main process
+- **Best Practice**: Use path aliases (`@main/`, `@renderer/`, `@shared/`, `@preload/`)
+
+### electron-builder
+- **Role**: Package and distribute the app (Windows, macOS, Linux)
+- **Config**: `electron-builder.yml` or `build` field in `package.json`
+- **Best Practice**: Test builds on all target platforms in CI
+
+## UI & Styling
+
+### Tailwind CSS
+- **Role**: Utility-first CSS framework
+- **Best Practice**: Use `tailwind-merge` via a `cn()` utility for conditional classes
+- **Config**: `tailwind.config.js` scoped to `src/renderer/`
+
+```typescript
+// Utility function for conditional classes
+import { clsx, type ClassValue } from 'clsx'
+import { twMerge } from 'tailwind-merge'
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs))
+}
+```
+
+### Shadcn/UI Components
+- **Role**: Copy-paste accessible components built on Radix UI
+- **Location**: `src/renderer/components/ui/`
+- **Best Practice**: Customize via Tailwind, don't modify Radix primitives directly
+
+### Framer Motion
+- **Role**: Animations and transitions
+- **Best Practice**: Use CSS transitions for simple effects, Framer Motion for complex interactions
+
+## State Management
+
+### Zustand
+- **Role**: Lightweight global state management
+- **Location**: `src/renderer/stores/`
+- **Best Practice**: One store per domain, use typed selectors
+
+```typescript
+import { create } from 'zustand'
+
+interface ProjectStore {
+  currentProject: string | null
+  setCurrentProject: (path: string | null) => void
+}
+
+export const useProjectStore = create<ProjectStore>((set) => ({
+  currentProject: null,
+  setCurrentProject: (path) => set({ currentProject: path }),
+}))
+```
+
+## Routing
+
+### React Router (if multi-view)
+- **Role**: Client-side routing within the renderer
+- **Best Practice**: Use `HashRouter` for Electron (no server to handle routes)
+
+## Testing
+
+### Vitest
+- **Role**: Unit and integration testing
+- **Best Practice**: Fast, Vite-native, compatible with Jest API
+
+### React Testing Library
+- **Role**: Component testing
+- **Best Practice**: Test behavior, not implementation details
+
+### Playwright
+- **Role**: E2E testing (if needed)
+- **Best Practice**: Test critical user flows across platforms
+
+## Development Tools
+
+### ESLint
+- **Role**: Code linting
+- **Config**: `@typescript-eslint` rules, React plugin
+- **Best Practice**: Run on save, enforce in CI
+
+### Prettier
+- **Role**: Code formatting
+- **Config**: Consistent across team
+- **Best Practice**: Format on save, use `prettier-plugin-tailwindcss` for class sorting
+
+## Package Manager
+
+- **Use**: npm
+- **Lockfile**: Always commit `package-lock.json`
+- **Best Practice**: Pin exact versions for Electron-related packages
+
+## Key Dependency Rules
+
+- Only add dependencies you actually need — Electron apps ship everything to users
+- Prefer native Node.js APIs over npm packages when possible
+- Audit dependencies for security (`npm audit`)
+- Main process dependencies go in `dependencies`, dev tools in `devDependencies`
+- Never bundle development tools into production builds

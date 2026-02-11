@@ -1,0 +1,160 @@
+---
+description: TypeScript conventions and patterns for Exodus desktop app
+globs: src/**/*.ts,src/**/*.tsx
+alwaysApply: false
+---
+# Exodus TypeScript Conventions
+
+## Strict Mode
+
+TypeScript strict mode is enabled. All code must satisfy:
+- `strict: true`
+- `noUncheckedIndexedAccess: true`
+- `noUnusedLocals: true`
+- `noUnusedParameters: true`
+
+## Type Definitions
+
+### Prefer `interface` for object shapes
+```typescript
+// Good
+interface User {
+  id: string
+  name: string
+  email: string
+}
+
+// Avoid — use type for unions, intersections, and mapped types only
+type User = {
+  id: string
+  name: string
+  email: string
+}
+```
+
+### Use `type` for unions, aliases, and utility types
+```typescript
+type Theme = 'light' | 'dark' | 'system'
+type Nullable<T> = T | null
+type AsyncResult<T> = { data: T; error: null } | { data: null; error: Error }
+```
+
+### Explicit return types on exported functions
+```typescript
+// Good — exported function has explicit return type
+export function formatDate(date: Date): string {
+  return date.toISOString()
+}
+
+// Fine — private/local functions can infer
+function helper(x: number) {
+  return x * 2
+}
+```
+
+## Variables
+
+- `const` by default
+- `let` only when reassignment is needed
+- Never `var`
+- Use `as const` for literal objects and arrays that shouldn't be mutated
+
+```typescript
+const ROUTES = {
+  HOME: '/',
+  SETTINGS: '/settings',
+  PROJECT: '/project/:id',
+} as const
+```
+
+## Enums vs Unions
+
+Prefer union types over enums:
+
+```typescript
+// Good
+type Status = 'idle' | 'loading' | 'success' | 'error'
+
+// Avoid
+enum Status {
+  Idle = 'idle',
+  Loading = 'loading',
+  Success = 'success',
+  Error = 'error',
+}
+```
+
+## Null Handling
+
+- Use `null` for intentional absence of value
+- Use `undefined` for optional/unset (e.g., optional props)
+- Never use `!` (non-null assertion) unless you can prove it's safe
+- Use optional chaining (`?.`) and nullish coalescing (`??`)
+
+```typescript
+// Good
+const name = user?.profile?.displayName ?? 'Unknown'
+
+// Avoid
+const name = user!.profile!.displayName || 'Unknown'
+```
+
+## Generics
+
+- Use descriptive names for generic parameters when the purpose isn't obvious
+- Keep generics minimal — don't over-parameterize
+
+```typescript
+// Good — T is fine for simple cases
+function first<T>(arr: T[]): T | undefined {
+  return arr[0]
+}
+
+// Good — descriptive name for complex generics
+function createStore<TState>(initialState: TState): Store<TState> {
+  // ...
+}
+```
+
+## Async Patterns
+
+- Always use `async/await` over raw Promises
+- Handle errors with try/catch, return typed error results from boundaries
+- Never use `.then()` chains
+
+```typescript
+// Good
+async function loadProject(path: string): Promise<Project> {
+  try {
+    const data = await window.api.readFile(path)
+    return JSON.parse(data) as Project
+  } catch (error) {
+    throw new Error(`Failed to load project: ${path}`)
+  }
+}
+```
+
+## Imports
+
+### Order (enforced by ESLint)
+1. Node.js built-ins (`path`, `fs`)
+2. Electron (`electron`)
+3. Third-party packages (`react`, `zustand`)
+4. Path-aliased project imports (`@main/`, `@renderer/`, `@shared/`)
+5. Relative imports (`./`, `../`)
+
+### Rules
+- Use path aliases, not deep relative paths
+- Import types with `import type` when only used for type checking
+
+```typescript
+import type { Project } from '@shared/types/project.types'
+```
+
+## Forbidden Patterns
+
+- `any` — use `unknown` and narrow, or define a proper type
+- `@ts-ignore` / `@ts-expect-error` — fix the type issue instead
+- `as` type assertions — narrow with type guards instead (exceptions for JSON parsing)
+- `eval()` or `new Function()` — never
+- Non-null assertions (`!`) without proof

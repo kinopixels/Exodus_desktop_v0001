@@ -1,0 +1,167 @@
+---
+description: IPC communication patterns between Electron main and renderer processes
+globs: src/**/*.ts,src/**/*.tsx
+alwaysApply: false
+---
+# Exodus IPC Communication Patterns
+
+IPC (Inter-Process Communication) is the only way for the renderer to interact with the main process. All IPC in Exodus follows a strict, typed pattern.
+
+## Channel Naming Convention
+
+Define all channel names in a single shared file:
+
+```typescript
+// src/shared/ipc-channels.ts
+export const IPC = {
+  FILE_READ: 'file:read',
+  FILE_WRITE: 'file:write',
+  FILE_SELECT: 'file:select',
+  WINDOW_MINIMIZE: 'window:minimize',
+  WINDOW_MAXIMIZE: 'window:maximize',
+  WINDOW_CLOSE: 'window:close',
+  APP_GET_VERSION: 'app:get-version',
+  UPDATE_CHECK: 'update:check',
+  UPDATE_AVAILABLE: 'update:available',
+} as const
+```
+
+### Naming Rules
+- Use `domain:action` format — e.g., `file:read`, `window:close`
+- Group related channels by domain prefix
+- All channel names defined once in `src/shared/ipc-channels.ts`
+- Never use string literals for channel names in handlers or calls
+
+## Communication Patterns
+
+### Invoke/Handle (Request-Response)
+
+The primary pattern. Renderer requests, main responds.
+
+**Main process handler:**
+```typescript
+// src/main/ipc/file.handler.ts
+import { ipcMain } from 'electron'
+import { IPC } from '@shared/ipc-channels'
+
+export function registerFileHandlers() {
+  ipcMain.handle(IPC.FILE_READ, async (_event, filePath: string) => {
+    // Validate input
+    if (typeof filePath !== 'string') {
+      throw new Error('Invalid file path')
+    }
+    return fs.promises.readFile(filePath, 'utf-8')
+  })
+}
+```
+
+**Preload exposure:**
+```typescript
+// src/preload/index.ts
+contextBridge.exposeInMainWorld('api', {
+  readFile: (path: string) => ipcRenderer.invoke(IPC.FILE_READ, path),
+})
+```
+
+**Renderer usage (via hook):**
+```typescript
+// src/renderer/hooks/useFileSystem.ts
+export function useFileSystem() {
+  const readFile = useCallback(async (path: string) => {
+    return window.api.readFile(path)
+  }, [])
+
+  return { readFile }
+}
+```
+
+### Send/On (Main → Renderer Push)
+
+For events pushed from main to renderer (updates, notifications, etc).
+
+**Main process sends:**
+```typescript
+mainWindow.webContents.send(IPC.UPDATE_AVAILABLE, { version: '1.2.0' })
+```
+
+**Preload exposes listener:**
+```typescript
+contextBridge.exposeInMainWorld('api', {
+  onUpdateAvailable: (callback: (data: { version: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { version: string }) => callback(data)
+    ipcRenderer.on(IPC.UPDATE_AVAILABLE, handler)
+    // Return cleanup function
+    return () => ipcRenderer.removeListener(IPC.UPDATE_AVAILABLE, handler)
+  },
+})
+```
+
+**Renderer usage:**
+```typescript
+useEffect(() => {
+  const cleanup = window.api.onUpdateAvailable((data) => {
+    console.log('Update available:', data.version)
+  })
+  return cleanup
+}, [])
+```
+
+## Type Safety
+
+### Preload Type Declarations
+
+```typescript
+// src/preload/index.d.ts
+export interface ExodusAPI {
+  readFile: (path: string) => Promise<string>
+  writeFile: (path: string, data: string) => Promise<void>
+  selectFile: (filters?: FileFilter[]) => Promise<string | null>
+  minimizeWindow: () => void
+  maximizeWindow: () => void
+  closeWindow: () => void
+  onUpdateAvailable: (callback: (data: { version: string }) => void) => () => void
+}
+
+declare global {
+  interface Window {
+    api: ExodusAPI
+  }
+}
+```
+
+## Handler Registration
+
+Register all IPC handlers in one place during app startup:
+
+```typescript
+// src/main/ipc/index.ts
+import { registerFileHandlers } from './file.handler'
+import { registerWindowHandlers } from './window.handler'
+import { registerAppHandlers } from './app.handler'
+
+export function registerAllHandlers() {
+  registerFileHandlers()
+  registerWindowHandlers()
+  registerAppHandlers()
+}
+```
+
+```typescript
+// src/main/index.ts
+import { registerAllHandlers } from './ipc'
+
+app.whenReady().then(() => {
+  registerAllHandlers()
+  createWindow()
+})
+```
+
+## Rules
+
+- Every IPC channel must be defined in `src/shared/ipc-channels.ts`
+- Every handler must validate its inputs
+- Every exposed API must be typed in `src/preload/index.d.ts`
+- Renderer never calls `ipcRenderer` directly — always through `window.api`
+- Always return cleanup functions for event listeners
+- Use `invoke/handle` for request-response, `send/on` for push events
+- Keep handlers thin — delegate business logic to service modules

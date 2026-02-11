@@ -1,0 +1,139 @@
+---
+description: Electron security best practices for Exodus desktop app
+globs: src/main/**/*.ts,src/preload/**/*.ts
+alwaysApply: false
+---
+# Exodus Electron Security Rules
+
+Electron apps run with full system access. Security mistakes can expose users to remote code execution, file system access, and privilege escalation.
+
+## BrowserWindow Configuration
+
+Always create windows with these secure defaults:
+
+```typescript
+const mainWindow = new BrowserWindow({
+  webPreferences: {
+    contextIsolation: true,       // REQUIRED — isolates preload from renderer
+    nodeIntegration: false,       // REQUIRED — no Node.js in renderer
+    sandbox: true,                // RECOMMENDED — OS-level sandboxing
+    webSecurity: true,            // REQUIRED — enforce same-origin policy
+    allowRunningInsecureContent: false,
+    preload: path.join(__dirname, '../preload/index.js'),
+  },
+})
+```
+
+### Never Do
+- `nodeIntegration: true` — gives renderer full Node.js access
+- `contextIsolation: false` — lets renderer tamper with preload globals
+- `webSecurity: false` — disables same-origin policy
+- `allowRunningInsecureContent: true` — allows HTTP content in HTTPS pages
+
+## Context Bridge (Preload)
+
+The preload script is the **only** bridge between main and renderer. Expose a minimal, typed API:
+
+```typescript
+// preload/index.ts
+import { contextBridge, ipcRenderer } from 'electron'
+
+contextBridge.exposeInMainWorld('api', {
+  // Expose specific methods, NOT the full ipcRenderer
+  readFile: (path: string) => ipcRenderer.invoke('file:read', path),
+  writeFile: (path: string, data: string) => ipcRenderer.invoke('file:write', path, data),
+  onUpdateAvailable: (callback: () => void) => {
+    const sub = (_event: Electron.IpcRendererEvent) => callback()
+    ipcRenderer.on('update:available', sub)
+    return () => ipcRenderer.removeListener('update:available', sub)
+  },
+})
+```
+
+### Never Do
+- Expose `ipcRenderer.send` or `ipcRenderer.invoke` directly
+- Expose `require`, `process`, or `fs` to the renderer
+- Pass unvalidated data from renderer to Node.js APIs
+
+## IPC Input Validation
+
+Always validate and sanitize inputs in main process IPC handlers:
+
+```typescript
+ipcMain.handle('file:read', async (_event, filePath: string) => {
+  // Validate the input
+  if (typeof filePath !== 'string') {
+    throw new Error('Invalid file path')
+  }
+
+  // Restrict to allowed directories
+  const resolved = path.resolve(filePath)
+  if (!resolved.startsWith(ALLOWED_BASE_DIR)) {
+    throw new Error('Access denied: path outside allowed directory')
+  }
+
+  return fs.promises.readFile(resolved, 'utf-8')
+})
+```
+
+## Shell & External URLs
+
+```typescript
+// Validate URLs before opening externally
+function openExternalSafe(url: string) {
+  const parsed = new URL(url)
+  if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+    shell.openExternal(url)
+  }
+}
+
+// Never do: shell.openExternal(userInput)
+```
+
+## Content Security Policy
+
+Set CSP headers to prevent XSS and code injection:
+
+```typescript
+session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+  callback({
+    responseHeaders: {
+      ...details.responseHeaders,
+      'Content-Security-Policy': [
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
+      ],
+    },
+  })
+})
+```
+
+## Navigation Protection
+
+Prevent the renderer from navigating to external sites:
+
+```typescript
+mainWindow.webContents.on('will-navigate', (event, url) => {
+  if (!url.startsWith('file://') && !url.startsWith('http://localhost')) {
+    event.preventDefault()
+  }
+})
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => {
+    return { action: 'deny' }
+  })
+})
+```
+
+## Checklist
+
+- [ ] `contextIsolation: true` on every BrowserWindow
+- [ ] `nodeIntegration: false` on every BrowserWindow
+- [ ] Preload exposes minimal, typed API via `contextBridge`
+- [ ] All IPC inputs validated in main process handlers
+- [ ] File paths restricted to allowed directories
+- [ ] External URLs validated before `shell.openExternal`
+- [ ] CSP headers configured
+- [ ] Navigation to external origins blocked
+- [ ] No `eval()`, `new Function()`, or dynamic code execution
+- [ ] No secrets or API keys in renderer-accessible code

@@ -1,0 +1,105 @@
+---
+description: Exodus desktop app directory structure and file organization
+globs:
+alwaysApply: true
+---
+# Exodus Desktop Project Structure
+
+Exodus is a desktop application built with Electron, React, and TypeScript by Kinopixels.
+
+## Root Directory Structure
+
+```
+Exodus_desktop_v0001/
+├── src/
+│   ├── main/              # Electron main process (Node.js)
+│   ├── renderer/          # React frontend (browser context)
+│   ├── preload/           # Preload scripts (main↔renderer bridge)
+│   └── shared/            # Shared types, constants, utilities
+├── resources/             # App icons, native assets, platform files
+├── tests/                 # Test files (unit, integration, e2e)
+├── .cursor/rules/         # Cursor AI rules
+├── electron.vite.config.ts # Vite config for Electron
+├── package.json
+├── tsconfig.json
+└── tsconfig.node.json
+```
+
+## Main Process (`src/main/`)
+
+The main process runs in Node.js and manages the application lifecycle, native OS interactions, and system-level operations.
+
+```
+src/main/
+├── index.ts               # App entry point, window creation, lifecycle
+├── ipc/                   # IPC handler registrations
+│   ├── index.ts           # Register all handlers
+│   └── [domain].handler.ts # Domain-specific handlers
+├── services/              # Business logic (file I/O, system ops)
+├── menu/                  # Native menu definitions
+├── updater/               # Auto-update logic
+└── utils/                 # Main-process-only utilities
+```
+
+## Renderer Process (`src/renderer/`)
+
+The renderer process is a React application running in a Chromium browser context.
+
+```
+src/renderer/
+├── index.html             # HTML entry point
+├── main.tsx               # React root mount
+├── App.tsx                # Root component, routing, providers
+├── components/            # React components
+│   ├── ui/                # Generic reusable UI (buttons, inputs, modals)
+│   └── [feature]/         # Feature-specific components
+├── hooks/                 # Custom React hooks
+├── pages/                 # Top-level page/view components
+├── stores/                # State management (Zustand stores)
+├── services/              # Renderer-side service layer (calls preload API)
+├── styles/                # Global CSS, theme variables
+├── types/                 # Renderer-specific type definitions
+└── utils/                 # Renderer-only utilities
+```
+
+## Preload Scripts (`src/preload/`)
+
+Preload scripts bridge the main and renderer processes via `contextBridge`.
+
+```
+src/preload/
+├── index.ts               # Main preload script, exposes API via contextBridge
+└── index.d.ts             # Type declarations for exposed API (window.api)
+```
+
+## Shared (`src/shared/`)
+
+Code shared between main, renderer, and preload processes. Must be pure TypeScript with no process-specific dependencies.
+
+```
+src/shared/
+├── ipc-channels.ts        # IPC channel name constants (single source of truth)
+├── types/                 # Shared type definitions
+└── constants/             # App-wide constants
+```
+
+## File Naming Conventions
+
+| Type | Convention | Example |
+|------|-----------|---------|
+| Components | PascalCase | `Sidebar.tsx`, `FileCard.tsx` |
+| Hooks | useCamelCase | `useFileSystem.ts` |
+| Stores | camelCase.store | `project.store.ts` |
+| IPC handlers | camelCase.handler | `file.handler.ts` |
+| Utilities | camelCase | `formatDate.ts` |
+| Types | camelCase.types | `project.types.ts` |
+| Constants | camelCase.constants | `routes.constants.ts` |
+| Tests | [name].test | `Sidebar.test.tsx` |
+
+## Key Rules
+
+- Never import from `src/main/` in renderer code or vice versa
+- All cross-process communication goes through `src/preload/` and IPC
+- Shared code in `src/shared/` must have zero process-specific imports
+- Colocate tests next to source files
+- Keep `src/main/index.ts` lean — delegate to services and handlers

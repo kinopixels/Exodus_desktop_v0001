@@ -1,0 +1,191 @@
+---
+description: React component patterns and conventions for Exodus desktop app
+globs: src/renderer/**/*.tsx
+alwaysApply: false
+---
+# Exodus React Component Guide
+
+## Component Architecture
+
+Exodus uses functional React components with TypeScript. Components live in the renderer process only.
+
+## Component Organization
+
+```
+src/renderer/components/
+├── ui/                    # Generic reusable components
+│   ├── Button.tsx
+│   ├── Input.tsx
+│   ├── Modal.tsx
+│   ├── Dropdown.tsx
+│   └── ...
+├── layout/                # App shell components
+│   ├── Sidebar.tsx
+│   ├── Titlebar.tsx
+│   ├── MainLayout.tsx
+│   └── StatusBar.tsx
+└── [feature]/             # Feature-specific components
+    ├── FeatureComponent.tsx
+    └── FeatureComponent.test.tsx
+```
+
+## Component File Structure
+
+```typescript
+// 1. Imports — grouped and ordered
+import { useState, useCallback } from 'react'
+import { motion } from 'framer-motion'
+import { cn } from '@renderer/utils/cn'
+import { Button } from '@renderer/components/ui/Button'
+import { useProjectStore } from '@renderer/stores/project.store'
+
+// 2. Types — inline for simple components, extracted for complex ones
+interface ProjectCardProps {
+  name: string
+  path: string
+  lastOpened?: Date
+  onSelect: (path: string) => void
+}
+
+// 3. Component — named export, no default exports
+export function ProjectCard({ name, path, lastOpened, onSelect }: ProjectCardProps) {
+  const [isHovered, setIsHovered] = useState(false)
+
+  const handleClick = useCallback(() => {
+    onSelect(path)
+  }, [path, onSelect])
+
+  return (
+    <div
+      className={cn(
+        'rounded-lg border p-4 cursor-pointer transition-colors',
+        isHovered && 'border-primary-500 bg-primary-50 dark:bg-primary-950'
+      )}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onClick={handleClick}
+    >
+      <h3 className="text-sm font-medium">{name}</h3>
+      <p className="text-xs text-muted-foreground truncate">{path}</p>
+    </div>
+  )
+}
+```
+
+## Key Conventions
+
+### Naming
+- **Components**: PascalCase — `ProjectCard.tsx`
+- **Hooks**: `use` prefix — `useFileWatcher.ts`
+- **Exports**: Always named exports, never `export default`
+
+### Props
+- Use `interface` for props (not `type`)
+- Destructure props in the function signature
+- Provide default values for optional boolean/enum props
+- Use `React.ReactNode` for flexible content props
+
+```typescript
+interface DialogProps {
+  title: string
+  description?: React.ReactNode
+  isOpen?: boolean
+  variant?: 'default' | 'destructive'
+  onClose: () => void
+  children: React.ReactNode
+}
+
+export function Dialog({
+  title,
+  description,
+  isOpen = false,
+  variant = 'default',
+  onClose,
+  children,
+}: DialogProps) {
+  // ...
+}
+```
+
+### Styling
+- Use Tailwind CSS classes via the `cn()` utility
+- Follow mobile-first responsive patterns (though less critical for desktop)
+- Always support dark mode with `dark:` variants
+- Never use inline `style` props unless dynamic values require it
+
+```typescript
+<div
+  className={cn(
+    'flex items-center gap-2 rounded-md px-3 py-2',
+    variant === 'destructive'
+      ? 'bg-red-100 text-red-900 dark:bg-red-900/20 dark:text-red-400'
+      : 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100',
+    className
+  )}
+>
+```
+
+### Event Handlers
+- Prefix with `handle` inside the component: `handleClick`, `handleSubmit`
+- Prefix with `on` in props: `onClick`, `onSubmit`
+- Use `useCallback` for handlers passed to child components
+
+### State
+- Local UI state: `useState`
+- Shared/global state: Zustand stores
+- Server/async state: Consider `useSyncExternalStore` or a query library if needed
+- Avoid prop drilling — use stores or context for deeply nested data
+
+## Desktop-Specific Patterns
+
+### Custom Titlebar
+```typescript
+// Titlebar component handles window controls via IPC
+export function Titlebar() {
+  return (
+    <div className="flex h-8 items-center justify-between draggable">
+      <span className="px-3 text-xs font-medium no-drag">Exodus</span>
+      <div className="flex no-drag">
+        <button onClick={() => window.api.minimizeWindow()}>—</button>
+        <button onClick={() => window.api.maximizeWindow()}>□</button>
+        <button onClick={() => window.api.closeWindow()}>✕</button>
+      </div>
+    </div>
+  )
+}
+```
+
+### IPC Calls from Components
+- Never call IPC directly in components — use a service or hook layer
+- Components call hooks/services, hooks/services call `window.api`
+
+```typescript
+// Good: hook wraps IPC
+function useFileSystem() {
+  const openFile = useCallback(async (path: string) => {
+    return window.api.openFile(path)
+  }, [])
+
+  return { openFile }
+}
+
+// Component uses the hook
+function FileViewer({ path }: { path: string }) {
+  const { openFile } = useFileSystem()
+  // ...
+}
+```
+
+### Keyboard Shortcuts
+- Register global shortcuts in the main process
+- Register in-app shortcuts with a hook like `useHotkeys`
+- Document all shortcuts in a central constants file
+
+## Anti-Patterns to Avoid
+
+- No `export default` — always named exports
+- No class components
+- No direct `window.electron` or `require()` in renderer
+- No business logic in components — extract to hooks/services
+- No deeply nested ternaries in JSX — extract to variables or early returns
+- No `any` types on props or state
